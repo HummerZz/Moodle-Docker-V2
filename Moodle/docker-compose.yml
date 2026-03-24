@@ -1,0 +1,75 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: moodle-nginx
+    restart: unless-stopped
+    depends_on:
+      - moodle
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+
+  mariadb:
+    image: mariadb:10.11
+    container_name: moodle-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: change_this_root_password
+      MARIADB_DATABASE: moodle
+      MARIADB_USER: moodle
+      MARIADB_PASSWORD: change_this_db_password
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mariadb_data:/var/lib/mysql
+
+  redis:
+    image: redis:7-alpine
+    container_name: moodle-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+  moodle:
+    build: .
+    container_name: moodle-app
+    restart: unless-stopped
+    depends_on:
+      - mariadb
+      - redis
+    environment:
+      APACHE_DOCUMENT_ROOT: /srv/moodle/public
+      PHP_INI_memory_limit: 512M
+      PHP_INI_upload_max_filesize: 200M
+      PHP_INI_post_max_size: 210M
+      PHP_INI_max_execution_time: 300
+      PHP_INI_max_input_vars: 5000
+    volumes:
+      - moodledata_data:/srv/moodledata
+
+  cron:
+    build: .
+    container_name: moodle-cron
+    restart: unless-stopped
+    depends_on:
+      - moodle
+      - mariadb
+      - redis
+    environment:
+      APACHE_DOCUMENT_ROOT: /srv/moodle/public
+      PHP_INI_memory_limit: 512M
+    volumes:
+      - moodledata_data:/srv/moodledata
+    command: >
+      sh -c "while true; do
+      php /srv/moodle/admin/cli/cron.php;
+      sleep 60;
+      done"
+
+volumes:
+  mariadb_data:
+  moodledata_data:
+  redis_data:
